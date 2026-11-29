@@ -15,7 +15,7 @@
   "schedule": ["at any time"],
   "automergeSchedule": ["after 2am and before 8am"],
   "timezone": "Australia/Sydney",
-  "enabledManagers": ["docker-compose"],
+  "enabledManagers": ["docker-compose", "github-actions"],
   "labels": ["renovate", "dependencies"],
   "prConcurrentLimit": 0,
   "prHourlyLimit": 0,
