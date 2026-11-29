@@ -18,6 +18,9 @@ services:
       - /ssd/services/homepage:/app/config
     environment:
       - TZ=Australia/Sydney
+      # Required since homepage v1.0: requests whose Host header is not listed are
+      # rejected (localhost:3000 is always allowed, so the healthcheck still works).
+      - HOMEPAGE_ALLOWED_HOSTS=home.tylercash.dev
       - HOMEPAGE_VAR_SONARR_API_KEY=${HOMEPAGE_VAR_SONARR_API_KEY}
       - HOMEPAGE_VAR_RADARR_API_KEY=${HOMEPAGE_VAR_RADARR_API_KEY}
       - HOMEPAGE_VAR_LIDARR_API_KEY=${HOMEPAGE_VAR_LIDARR_API_KEY}
