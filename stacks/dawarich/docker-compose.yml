@@ -52,7 +52,7 @@ services:
 
   dawarich_app:
     <<: *logging
-    image: freikin/dawarich:latest@sha256:a26f8a455640ba83fbb13e72b29fb3c813570ee7eab86f56444f7daa6510dda9
+    image: freikin/dawarich:latest@sha256:9baf0a8265d7fad62e5a5d8c228ff0e6e4d327bb803bd830dcf9444414353089
     container_name: dawarich_app
     volumes:
       - /ssd/services/dawarich/public:/var/app/public
@@ -131,7 +131,7 @@ services:
 
   dawarich_sidekiq:
     <<: *logging
-    image: freikin/dawarich:latest@sha256:a26f8a455640ba83fbb13e72b29fb3c813570ee7eab86f56444f7daa6510dda9
+    image: freikin/dawarich:latest@sha256:9baf0a8265d7fad62e5a5d8c228ff0e6e4d327bb803bd830dcf9444414353089
     container_name: dawarich_sidekiq
     volumes:
       - /ssd/services/dawarich/public:/var/app/public
