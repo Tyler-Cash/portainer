@@ -15,7 +15,7 @@ services:
   # and survives the dataset ever being recreated.
   spoolman-init:
     <<: *logging
-    image: alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+    image: alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
     container_name: spoolman-init
     command: chown -R 568:568 /data
     restart: "no"
@@ -215,7 +215,7 @@ services:
   # official Postgres entrypoint chowns PGDATA itself while still root.)
   manyfold-init:
     <<: *logging
-    image: alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+    image: alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
     container_name: manyfold-init
     command: chown -R 568:568 /models
     restart: "no"
