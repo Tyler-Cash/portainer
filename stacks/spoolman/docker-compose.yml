@@ -164,7 +164,7 @@ services:
   obico-ml:
     <<: *logging
     build:
-      context: https://github.com/TheSpaghettiDetective/obico-server.git#ffd776bc1b54582958dc46149988e061a9d4e19b:ml_api
+      context: https://github.com/TheSpaghettiDetective/obico-server.git#933a685d5592e6f7b35de5b7e829fb9f356c58a2:ml_api
     container_name: obico-ml
     restart: unless-stopped
     networks:
