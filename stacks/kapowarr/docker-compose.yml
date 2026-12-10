@@ -31,7 +31,7 @@ services:
     labels:
       - traefik.enable=true
       - traefik.http.routers.kapowarr.service=kapowarr
-      - traefik.http.routers.kapowarr.rule=Host(`comics.tylercash.dev`)
+      - traefik.http.routers.kapowarr.rule=Host(`comics.tylercash.dev`) && (ClientIP(`10.0.0.0/8`) || ClientIP(`172.19.0.0/24`))
       - traefik.http.routers.kapowarr.entrypoints=websecure
       - traefik.http.services.kapowarr.loadbalancer.server.scheme=http
       - traefik.http.services.kapowarr.loadbalancer.server.port=5656

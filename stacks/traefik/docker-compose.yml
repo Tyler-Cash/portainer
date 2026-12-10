@@ -19,6 +19,15 @@ services:
       - --entrypoints.web.forwardedHeaders.trustedIPs=127.0.0.1/32,10.0.0.0/8,192.168.0.0/16,172.16.0.0/12
       - --entrypoints.websecure.address=:443
       - --entrypoints.websecure.forwardedHeaders.trustedIPs=127.0.0.1/32,10.0.0.0/8,192.168.0.0/16,172.16.0.0/12
+      # Every router on websecure gets these, so a newly published service is
+      # covered without remembering to opt in. CrowdSec first so banned IPs are
+      # dropped before they consume rate-limit tokens. Both middlewares are
+      # defined in this container's labels below.
+      - --entrypoints.websecure.http.middlewares=crowdsec@docker,ratelimit@docker
+      # CrowdSec bouncer plugin. Traefik downloads it from GitHub on startup.
+      # Renovate does not track this: bump the version by hand.
+      - --experimental.plugins.crowdsec-bouncer.modulename=github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin
+      - --experimental.plugins.crowdsec-bouncer.version=v1.8.4
       - --providers.docker=true
       - --providers.docker.exposedByDefault=false
       # Logs + access logs are exported to the LGTM bundle via OTLP (same path
@@ -60,6 +69,8 @@ services:
     ports:
       - 80:80
       - 443:443
+    depends_on:
+      - crowdsec
     environment:
       - CF_API_EMAIL=${CF_API_EMAIL}
       - CF_DNS_API_TOKEN=${CF_DNS_API_TOKEN}
@@ -76,11 +87,65 @@ services:
       - traefik.http.routers.http-catchall.entrypoints=web
       - traefik.http.routers.http-catchall.middlewares=redirect-to-https
       - traefik.http.middlewares.redirect-to-https.redirectscheme.scheme=https
+      # --- CrowdSec bouncer + WAF -------------------------------------------
+      # stream mode: decisions are pulled from LAPI every 60s and checked from
+      # memory, so a ban costs no per-request round-trip. AppSec is per-request:
+      # each non-LAN request goes to crowdsec:7422 for WAF inspection, and is
+      # blocked if AppSec is unreachable (fail-closed; LAN is unaffected).
+      - traefik.http.middlewares.crowdsec.plugin.crowdsec-bouncer.enabled=true
+      - traefik.http.middlewares.crowdsec.plugin.crowdsec-bouncer.crowdsecMode=stream
+      - traefik.http.middlewares.crowdsec.plugin.crowdsec-bouncer.crowdsecLapiHost=crowdsec:8080
+      - traefik.http.middlewares.crowdsec.plugin.crowdsec-bouncer.crowdsecLapiKey=${CROWDSEC_BOUNCER_KEY}
+      - traefik.http.middlewares.crowdsec.plugin.crowdsec-bouncer.crowdsecAppsecEnabled=true
+      - traefik.http.middlewares.crowdsec.plugin.crowdsec-bouncer.crowdsecAppsecHost=crowdsec:7422
+      # LAN, wg-easy VPN clients and container-network callers (Homepage
+      # widgets, obico-ml) skip the bouncer entirely: no WAF, no bans.
+      - traefik.http.middlewares.crowdsec.plugin.crowdsec-bouncer.clientTrustedIPs=127.0.0.1/32,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+      # --- Per-IP rate limit (backstop) -------------------------------------
+      # Token bucket keyed on the TCP peer address (not X-Forwarded-For, so it
+      # can't be spoofed). Deliberately loose: an Immich timeline fires
+      # hundreds of thumbnail requests in a burst. It slows brute force; the
+      # WAF and behavioural bans above are what stop an exploit run.
+      - traefik.http.middlewares.ratelimit.ratelimit.average=100
+      - traefik.http.middlewares.ratelimit.ratelimit.period=1s
+      - traefik.http.middlewares.ratelimit.ratelimit.burst=300
       - traefik.http.routers.traefik.rule=Host(`traefik.tylercash.dev`) && (ClientIP(`10.0.0.0/8`) || ClientIP(`172.19.0.0/24`))
       - traefik.http.routers.traefik.entrypoints=websecure
       - traefik.http.routers.traefik.service=api@internal
       - traefik.http.routers.traefik.tls=true
       - traefik.http.routers.traefik.tls.certresolver=leresolver
+      - com.centurylinklabs.watchtower.enable=true
+
+  # CrowdSec security engine: reads Traefik's access log for behavioural bans
+  # (scanners, path probing, brute force, known-CVE probes), pulls the
+  # community blocklist, and serves the AppSec WAF the bouncer above calls.
+  # No Traefik hostname: only Traefik talks to it, over homelab_default.
+  crowdsec:
+    <<: *logging
+    image: crowdsecurity/crowdsec:v1.8.3@sha256:37c8e8120838a18e1e27e1cd175764018143121972f3934ae801129fcc3c3c42
+    container_name: crowdsec
+    restart: always
+    networks:
+      - homelab_default
+    environment:
+      - COLLECTIONS=crowdsecurity/traefik crowdsecurity/http-cve crowdsecurity/appsec-virtual-patching crowdsecurity/appsec-generic-rules
+      # Registers the Traefik bouncer with this fixed key on startup, so no
+      # manual `cscli bouncers add` step is needed.
+      - BOUNCER_KEY_traefik=${CROWDSEC_BOUNCER_KEY}
+      # Recreate on any change under stacks/traefik/ (e.g. acquis.d edits).
+      - STACK_CONTENT_HASH=__STACK_CONTENT_HASH__
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /ssd/services/crowdsec/config:/etc/crowdsec
+      - /ssd/services/crowdsec/data:/var/lib/crowdsec/data
+      - ./crowdsec/acquis.d:/etc/crowdsec/acquis.d:ro
+    healthcheck:
+      test: ["CMD", "cscli", "lapi", "status"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    labels:
       - com.centurylinklabs.watchtower.enable=true
 
 networks:
