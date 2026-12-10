@@ -41,6 +41,19 @@ A Homepage dashboard runs at `home.tylercash.dev` (`stacks/homepage/`).
 
 **Rule: Whenever you add a new service with a Traefik hostname to any stack, you must also add it to `stacks/homepage/config/services.yaml`** under the appropriate group. Use the existing entries as a template. If the service has a native Homepage widget integration, wire it up with the relevant `HOMEPAGE_VAR_*` key in both `docker-compose.yml` (environment section) and `.env.secret`.
 
+## Edge protection (CrowdSec + rate limit)
+
+Every router on Traefik's `websecure` entrypoint passes through two entrypoint-level middlewares, defined as labels on the `traefik` container: `crowdsec@docker` (the CrowdSec bouncer plugin, with the AppSec WAF) and `ratelimit@docker` (per-IP token bucket: 100 req/s average, burst 300). A new service gets both automatically; there is nothing to opt into.
+
+The `crowdsec` engine lives in `stacks/traefik/` so it shares the `CROWDSEC_BOUNCER_KEY` secret with Traefik. It bans IPs based on Traefik's stdout access log (`crowdsec/acquis.d/traefik.yaml`, Docker source), pulls the community blocklist, and serves AppSec on `crowdsec:7422` with `crowdsecurity/appsec-default` (virtual patches for specific CVEs plus generic attack rules). LAN, VPN and container-network clients (`10/8`, `172.16/12`, `192.168/16`) skip the bouncer.
+
+- **AppSec fails closed.** If `crowdsec` is down, non-LAN requests get blocked. LAN traffic is unaffected.
+- **The plugin version is not tracked by Renovate.** Bump `--experimental.plugins.crowdsec-bouncer.version` by hand.
+- **If the plugin fails to load, every `websecure` router breaks**, because the entrypoint references a middleware that doesn't exist. Check Traefik's logs first after a bump.
+- To unban someone: `docker exec crowdsec cscli decisions delete --ip <ip>`. To list bans: `cscli decisions list`. To list WAF hits: `cscli alerts list`.
+
+Publicly reachable (no `ClientIP` guard): Plex, Immich, Home Assistant, Navidrome, Zipline and the peep-bot APIs. Keep everything else LAN-only.
+
 ## Grafana Dashboards (peep-bot)
 
 Peep Bot dashboards are JSON-provisioned via the `grafana/otel-lgtm` bundle. JSON lives in `stacks/grafana-lgtm/grafana/dashboards/peepbot/`; the provider config lives in `stacks/grafana-lgtm/grafana/provisioning/dashboards/peepbot.yaml`. Both are bind-mounted into the container. UI edits revert on the next 30s sweep — source of truth is git.

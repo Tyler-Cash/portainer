@@ -1,0 +1,8 @@
+# WAF: the Traefik bouncer forwards every non-LAN request here for inline
+# inspection. appsec-default = CrowdSec's per-CVE virtual-patching rules
+# (crowdsecurity/vpatch-*) + generic attack rules, both blocking in-band.
+source: appsec
+listen_addr: 0.0.0.0:7422
+appsec_config: crowdsecurity/appsec-default
+labels:
+  type: appsec
