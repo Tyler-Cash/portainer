@@ -10,7 +10,7 @@ x-logging: &logging
 services:
   unifi-db:
     <<: *logging
-    image: mongo:7.0@sha256:9cd8fe3671ece58fce719a18daf16aab516a971f5f5ba59bed330ae10778c20f
+    image: mongo:7.0@sha256:3210401160ca092340cc794e2c26a428032b9b7b17cefc96a7e347d894bb1e02
     container_name: unifi-db
     restart: unless-stopped
     networks:
