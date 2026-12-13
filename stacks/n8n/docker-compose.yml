@@ -11,7 +11,7 @@ x-logging: &logging
 services:
   n8n-db:
     <<: *logging
-    image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+    image: postgres:19-alpine@sha256:5ff02674c0b20dbb699e58729e56619dec69c9f3f691f303b629c0326f552c89
     container_name: n8n-db
     restart: unless-stopped
     networks:
@@ -21,7 +21,10 @@ services:
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
       - POSTGRES_DB=n8n
     volumes:
-      - /ssd/databases/n8n:/var/lib/postgresql/data
+      # Postgres 18+ images keep PGDATA at /var/lib/postgresql/<major>/docker and
+      # expect the mount one level up. Fresh dataset for 19: the old 16 data dir
+      # stays untouched as the rollback path. Restore from a dump, see the owner task.
+      - /ssd/databases/n8n-pg19:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U n8n -d n8n"]
       interval: 10s
