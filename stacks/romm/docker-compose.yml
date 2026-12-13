@@ -57,7 +57,7 @@ services:
 
   romm-db:
     <<: *logging
-    image: mariadb:11.8@sha256:f9c8e1499321d4fef75cd16828bfa6e64a108710ab50c27a27e27812f22afc24
+    image: mariadb:13.1@sha256:396c449ce655b679f6abca2ecbcf7c2dfe1df233b3f22d83f2db17d5fcd1006c
     container_name: romm-db
     restart: unless-stopped
     environment:
@@ -65,6 +65,10 @@ services:
       - MARIADB_DATABASE=romm
       - MARIADB_USER=romm-user
       - MARIADB_PASSWORD=${DB_PASSWD}
+      # Run mariadb-upgrade on the existing datadir when the server version
+      # changes (backs up the mysql system schema first). Data itself is not
+      # backed up: take a mariadb-dump before any major bump.
+      - MARIADB_AUTO_UPGRADE=1
     volumes:
       - mysql_data:/var/lib/mysql
     healthcheck:
