@@ -165,6 +165,8 @@ services:
     # depends_on:service_healthy then times out and the compose-up fails with
     # rc=1 even though the container converges shortly after. Wider window:
     healthcheck:
+      # otel-lgtm image ships no wget/curl; use bash's /dev/tcp builtin to probe.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/3000"]
       start_period: 5m
       interval: 30s
       timeout: 10s
