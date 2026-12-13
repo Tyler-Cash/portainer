@@ -51,7 +51,7 @@ services:
 
   zipline-postgres:
     <<: *logging
-    image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+    image: postgres:19-alpine@sha256:5ff02674c0b20dbb699e58729e56619dec69c9f3f691f303b629c0326f552c89
     container_name: zipline-postgres
     restart: unless-stopped
     networks:
@@ -61,7 +61,10 @@ services:
       - POSTGRES_PASSWORD=${DB_PASSWORD}
       - POSTGRES_DB=zipline
     volumes:
-      - /ssd/databases/zipline-pg:/var/lib/postgresql/data
+      # Postgres 18+ images keep PGDATA at /var/lib/postgresql/<major>/docker and
+      # expect the mount one level up. Fresh dataset for 19: the old 16 data dir
+      # stays untouched as the rollback path. Restore from a dump, see the owner task.
+      - /ssd/databases/zipline-pg19:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U zipline"]
       interval: 10s
