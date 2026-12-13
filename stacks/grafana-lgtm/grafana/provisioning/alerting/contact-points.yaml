@@ -1,0 +1,43 @@
+apiVersion: 1
+
+# Discord webhook contact point for Peep Bot alerts.
+#
+# Webhook URL is sourced from $GRAFANA_DISCORD_ALERT_WEBHOOK at container
+# startup. Grafana's expanded-secrets feature resolves $VAR references in
+# provisioning files at load time. Add the secret to
+# stacks/grafana-lgtm/.env.secret via `task edit STACK=grafana-lgtm`; never
+# inline it here.
+#
+# Grafana's native Discord contact point handles message formatting,
+# threading by alertname, and severity coloring. No template needed.
+
+contactPoints:
+  - orgId: 1
+    name: peepbot-discord
+    receivers:
+      - uid: peepbot-discord-receiver
+        type: discord
+        settings:
+          url: $GRAFANA_DISCORD_ALERT_WEBHOOK
+          # Tag a role/user in critical messages — leave empty for now;
+          # set DISCORD_ALERT_MENTION env var to "<@&ROLE_ID>" later if wanted.
+          message_content: |
+            **{{ .CommonLabels.severity | toUpper }}** · {{ len .Alerts.Firing }} firing · {{ len .Alerts.Resolved }} resolved
+            {{ range .Alerts.Firing }}
+            • **{{ .Labels.alertname }}** — {{ .Annotations.summary }}
+            {{ end }}
+          use_discord_username: true
+          avatar_url: ""
+  - orgId: 1
+    name: null-receiver
+    receivers:
+      - uid: null-receiver
+        type: webhook
+        # Discard target: TCP-refused on localhost:1. Grafana logs a single
+        # delivery error per evaluation; that's acceptable for an alert tier
+        # we explicitly don't want to notify. If log noise becomes an issue,
+        # swap to a dedicated low-traffic Discord channel.
+        settings:
+          url: http://127.0.0.1:1/discard
+          httpMethod: POST
+        disableResolveMessage: true

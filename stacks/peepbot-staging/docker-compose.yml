@@ -2,7 +2,6 @@ x-traefik:
   entrypoint: &entrypoint websecure
   certresolver: &certresolver leresolver
   backend-port: &backend-port 8080
-  frontend-port: &frontend-port 80
 
 x-postgres:
   password: &postgresPassword ${POSTGRES_PASSWORD}
@@ -15,7 +14,7 @@ x-spring-datasource: &spring-datasource
 
 services:
   peepbot-staging-init-db:
-    image: pgvector/pgvector:pg18@sha256:b48c110f4911eb3d73ba7b6bd8964a5f26be740c2d580158530471c3c0f66487
+    image: pgvector/pgvector:pg18@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
     container_name: peepbot-staging-init-db
     restart: "no"
     networks:
@@ -35,7 +34,7 @@ services:
       psql -h peepbot-postgres -c 'CREATE DATABASE peepbot_staging;'"
 
   peepbot-staging-backend:
-    image: ghcr.io/tyler-cash/peep-bot-backend:3.51.1@sha256:6e42e8465cea123893afd08ff9527e057a202f35c7f360da0505faa5accd211b
+    image: ghcr.io/tyler-cash/peep-bot-backend:3.68.4@sha256:99a5fec4a8e4a7b30f4e75e8dd8526a304c3f3c4ca26654580b0d2b4ebfa9960
     container_name: peepbot-staging-backend
     restart: always
     networks:
@@ -52,7 +51,14 @@ services:
       peepbot-staging-init-db:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://localhost:9001/actuator/health || exit 1"]
+      # Bash /dev/tcp probe — works on any Paketo run image (full, base, or tiny)
+      # without depending on curl/wget being installed. Inspects the response body
+      # for "status":"UP" so partial-startup or shutdown states fail correctly.
+      test:
+        - CMD
+        - bash
+        - -c
+        - "exec 3<>/dev/tcp/localhost/9001; printf 'GET /actuator/health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3; grep -q '\"status\":\"UP\"' <&3"
       interval: 30s
       timeout: 10s
       retries: 3
@@ -69,13 +75,9 @@ services:
       DEV_TYLERCASH_IMMICH_BASE_URL: ${DEV_TYLERCASH_IMMICH_BASE_URL}
       DEV_TYLERCASH_IMMICH_ENABLED: ${DEV_TYLERCASH_IMMICH_ENABLED}
       DEV_TYLERCASH_PLACES_API_KEY: ${DEV_TYLERCASH_PLACES_API_KEY}
-      # Metrics ship via Micrometer's OtlpMeterRegistry; traces + logs ship via the
-      # OpenTelemetry Spring Boot starter, which reads the standard
-      # OTEL_EXPORTER_OTLP_*_ENDPOINT env vars below.
-      MANAGEMENT_OTLP_METRICS_EXPORT_URL: http://grafana-lgtm:4318/v1/metrics
-      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://grafana-lgtm:4318/v1/traces
-      OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: http://grafana-lgtm:4318/v1/logs
-      OTEL_METRICS_EXPORTER: none
+      # OTLP endpoints for all three signals (metrics/traces/logs) default to
+      # http://grafana-lgtm:4318 in the backend's application.yaml, so no env-var
+      # wiring is needed here.
       # Override application.yaml's spring.application.name=peepbot-backend so this
       # stack shows up as peepbot-staging-backend in Grafana/Prometheus.
       SPRING_APPLICATION_NAME: peepbot-staging-backend
@@ -86,33 +88,6 @@ services:
       traefik.http.routers.peepbot-staging-backend.service: peepbot-staging-backend
       traefik.http.routers.peepbot-staging-backend.tls.certresolver: *certresolver
       traefik.http.services.peepbot-staging-backend.loadbalancer.server.port: *backend-port
-      com.centurylinklabs.watchtower.enable: true
-
-  peepbot-staging-frontend:
-    image: ghcr.io/tyler-cash/peep-bot-frontend:3.10.5@sha256:667159f3b510d1c00f4497628b231a206cd0d5d3271ff0ae4fdfba010998e5ba
-    container_name: peepbot-staging-frontend
-    restart: always
-    networks:
-      - homelab_default
-    logging:
-      driver: json-file
-      options:
-        max-size: "50m"
-        max-file: "3"
-        labels: "com.docker.compose.service,com.docker.compose.project"
-    healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://localhost:80/ || exit 1"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 30s
-    labels:
-      traefik.enable: true
-      traefik.http.routers.peepbot-staging-frontend.entrypoints: *entrypoint
-      traefik.http.routers.peepbot-staging-frontend.rule: Host(`event-staging.tylercash.dev`)
-      traefik.http.routers.peepbot-staging-frontend.service: peepbot-staging-frontend
-      traefik.http.routers.peepbot-staging-frontend.tls.certresolver: *certresolver
-      traefik.http.services.peepbot-staging-frontend.loadbalancer.server.port: *frontend-port
       com.centurylinklabs.watchtower.enable: true
 
 volumes:

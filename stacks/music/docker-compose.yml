@@ -43,7 +43,7 @@ services:
 
   navidrome:
     <<: *logging
-    image: deluan/navidrome:0.61.2@sha256:9fa40b3d8dec43ceb2213d1fa551da3dcfef6ac6d19c2e534efb92527c2bafd2
+    image: deluan/navidrome:0.65.0@sha256:9e53a54af883627d7c4ca54a7a11c804e4b89844544eb715656fa93badce0ce4
     container_name: navidrome
     restart: unless-stopped
     networks:
@@ -72,7 +72,7 @@ services:
 
   slskd:
     <<: *logging
-    image: slskd/slskd:0.25.1@sha256:ab9ed50e028b524cefdb7c1dd8ebca368a076e18441ee8ac2326473eb850b4c3
+    image: slskd/slskd:0.26.2@sha256:d0963a3e5b16facd295bf4f2156dad0182f246b1b21a032cae12f5494c694843
     container_name: slskd
     restart: unless-stopped
     networks:
@@ -90,8 +90,8 @@ services:
       - SLSKD_SLSK_USERNAME=${SLSKD_SLSK_USERNAME}
       - SLSKD_SLSK_PASSWORD=${SLSKD_SLSK_PASSWORD}
       - SLSKD_API_KEY=${SLSKD_API_KEY}
-      - SLSKD_DIRECTORIES__INCOMPLETE=/downloads/incomplete
-      - SLSKD_DIRECTORIES__DOWNLOADS=/downloads
+      - SLSKD_INCOMPLETE_DIR=/downloads/incomplete
+      - SLSKD_DOWNLOADS_DIR=/downloads
       - SLSKD_GLOBAL__UPLOAD__SPEED_LIMIT=1024
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O- http://localhost:5030/health || exit 1"]
@@ -111,7 +111,7 @@ services:
 
   soularr:
     <<: *logging
-    image: mrusse08/soularr:latest@sha256:a46d4b0af667e54e816e2058ec574a03337519ee74476e17875d4c5cb3a3c288
+    image: mrusse08/soularr:v1.2.3@sha256:e448d49d0ca6091a35653ff9198ebb4a3acf42abfc2f2056490a9a0f0cffd210
     container_name: soularr
     restart: unless-stopped
     networks:

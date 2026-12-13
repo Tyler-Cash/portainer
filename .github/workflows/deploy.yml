@@ -16,14 +16,14 @@ jobs:
   configure-host:
     runs-on: self-hosted
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Install Ansible
         run: |
           if ! command -v ansible-playbook &>/dev/null; then
             pip3 install --quiet ansible
           fi
-          ansible-galaxy collection install community.general
+          ansible-galaxy collection install community.general ansible.posix
 
       - name: Write SSH key
         run: |

@@ -1,0 +1,7 @@
+# Behaviour detection: tail Traefik's stdout access log (CLF) through the Docker
+# socket. Traefik's OTLP copy goes to Loki; this is the `dualOutput` stdout copy.
+source: docker
+container_name:
+  - traefik
+labels:
+  type: traefik

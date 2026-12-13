@@ -81,6 +81,20 @@
         description: ROM collection manager
         icon: mdi-controller
 
+- Sharing:
+    - Zipline:
+        href: https://video.tylercash.dev
+        description: ShareX-compatible file/video sharing
+        icon: mdi-share-variant
+    - Splice:
+        href: https://splice.tylercash.dev
+        description: Clip videos and share via Zipline
+        icon: mdi-content-cut
+    - Syncthing:
+        href: https://syncthing.tylercash.dev
+        description: Continuous file sync across devices
+        icon: syncthing.svg
+
 - Home:
     - Home Assistant:
         href: https://hassio.tylercash.dev
@@ -90,6 +104,10 @@
         href: https://mealie.tylercash.dev
         description: Recipe management
         icon: mealie.png
+    - Dawarich:
+        href: https://dawarich.tylercash.dev
+        description: Location history & journal
+        icon: mdi-map-marker-path
     - Immich:
         href: https://photos.tylercash.dev
         description: Photo library
@@ -106,6 +124,14 @@
         icon: mdi-robot
 
 - Infrastructure:
+    - Portainer:
+        href: https://portainer.tylercash.dev
+        description: Container management
+        icon: portainer.png
+    - Traefik:
+        href: https://traefik.tylercash.dev
+        description: Reverse proxy
+        icon: traefik.png
     - Unifi:
         href: https://unifi.tylercash.dev
         description: Network management
@@ -118,3 +144,24 @@
         href: https://adminer.tylercash.dev
         description: Database admin
         icon: mdi-database
+    - WG Easy:
+        href: https://wg-ui.tylercash.dev
+        description: WireGuard VPN
+        icon: wireguard.png
+
+- 3D Printing:
+    - Spoolman:
+        href: https://spoolman.tylercash.dev
+        description: Filament inventory
+        icon: spoolman.png
+        widget:
+          type: spoolman
+          url: http://spoolman:8000
+    - Bambuddy:
+        href: https://bambuddy.tylercash.dev
+        description: Print queue and printer control
+        icon: mdi-printer-3d-nozzle
+    - Manyfold:
+        href: https://manyfold.tylercash.dev
+        description: 3D model library of record
+        icon: manyfold.png

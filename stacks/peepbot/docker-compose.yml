@@ -2,7 +2,6 @@ x-traefik:
   entrypoint: &entrypoint websecure
   certresolver: &certresolver leresolver
   backend-port: &backend-port 8080
-  frontend-port: &frontend-port 80
 
 x-postgres:
   password: &postgresPassword ${POSTGRES_PASSWORD}
@@ -20,8 +19,20 @@ x-backend-defaults: &backend-defaults
   depends_on:
     peepbot-postgres:
       condition: service_healthy
+    # Block backend start until the Pyroscope agent jar is present in the shared volume —
+    # -javaagent on a missing file aborts JVM startup. The init is idempotent + cached, so
+    # this only does real work (download) on the first deploy.
+    peepbot-pyroscope-init:
+      condition: service_completed_successfully
   healthcheck:
-    test: ["CMD-SHELL", "curl -sf http://localhost:9001/actuator/health || exit 1"]
+    # Bash /dev/tcp probe — works on any Paketo run image (full, base, or tiny)
+    # without depending on curl/wget being installed. Inspects the response body
+    # for "status":"UP" so partial-startup or shutdown states fail correctly.
+    test:
+      - CMD
+      - bash
+      - -c
+      - "exec 3<>/dev/tcp/localhost/9001; printf 'GET /actuator/health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3; grep -q '\"status\":\"UP\"' <&3"
     interval: 30s
     timeout: 10s
     retries: 3
@@ -36,29 +47,34 @@ x-backend-defaults: &backend-defaults
     traefik.enable: true
     com.centurylinklabs.watchtower.enable: true
 
-x-frontend-defaults: &frontend-defaults
-  restart: always
-  networks:
-    - homelab_default
-  logging:
-    driver: json-file
-    options:
-      max-size: "50m"
-      max-file: "3"
-      labels: "com.docker.compose.service,com.docker.compose.project"
-  healthcheck:
-    test: ["CMD-SHELL", "curl -sf http://localhost:80/ || exit 1"]
-    interval: 30s
-    timeout: 10s
-    retries: 3
-    start_period: 30s
-  labels: &frontend-labels
-    traefik.enable: true
-    com.centurylinklabs.watchtower.enable: true
-
 services:
+  # Downloads the pinned Pyroscope async-profiler agent jar once into the shared
+  # pyroscope-agent volume. Idempotent: skips the download (and the apk/network access) when
+  # the jar is already cached, so backend restarts don't depend on internet egress.
+  peepbot-pyroscope-init:
+    image: alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+    container_name: peepbot-pyroscope-init
+    restart: "no"
+    networks:
+      - homelab_default
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        if [ ! -s /agent/pyroscope.jar ]; then
+          apk add --no-cache wget ca-certificates >/dev/null
+          wget -qO /agent/pyroscope.jar \
+            "https://github.com/grafana/pyroscope-java/releases/download/v2.5.2/pyroscope.jar"
+        fi
+        # Sanity-check the jar landed (>100KB) so a bad download fails the init loudly
+        # instead of producing a JVM that aborts on a truncated -javaagent. $$ escapes the
+        # $ from docker-compose interpolation so the container shell sees $(stat ...).
+        [ "$$(stat -c%s /agent/pyroscope.jar)" -gt 100000 ]
+    volumes:
+      - pyroscope-agent:/agent
+
   peepbot-postgres:
-    image: pgvector/pgvector:pg18@sha256:b48c110f4911eb3d73ba7b6bd8964a5f26be740c2d580158530471c3c0f66487
+    image: pgvector/pgvector:pg18@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
     container_name: peepbot-postgres
     restart: always
     shm_size: 128mb
@@ -84,24 +100,61 @@ services:
 
   peepbot-backend:
     <<: *backend-defaults
-    image: ghcr.io/tyler-cash/peep-bot-backend:3.51.1@sha256:6e42e8465cea123893afd08ff9527e057a202f35c7f360da0505faa5accd211b
+    image: ghcr.io/tyler-cash/peep-bot-backend:3.68.4@sha256:99a5fec4a8e4a7b30f4e75e8dd8526a304c3f3c4ca26654580b0d2b4ebfa9960
     container_name: peepbot-backend
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+        reservations:
+          memory: 1G
     volumes:
       - peepbot-djl-cache:/root/.djl.ai
+      - pyroscope-agent:/agent:ro
     env_file:
       - .env
     environment:
       <<: *spring-datasource
-      # Metrics ship via Micrometer's OtlpMeterRegistry; traces + logs ship via the
-      # OpenTelemetry Spring Boot starter, which reads the standard
-      # OTEL_EXPORTER_OTLP_*_ENDPOINT env vars below.
-      MANAGEMENT_OTLP_METRICS_EXPORT_URL: http://grafana-lgtm:4318/v1/metrics
-      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://grafana-lgtm:4318/v1/traces
-      OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: http://grafana-lgtm:4318/v1/logs
-      # The starter would otherwise auto-export its own metrics on top of the Micrometer
-      # path, doubling every counter/histogram. Pin it off.
-      OTEL_METRICS_EXPORTER: none
+      # OTLP endpoints for all three signals (metrics/traces/logs) default to
+      # http://grafana-lgtm:4318 in the backend's application.yaml, so no env-var
+      # wiring is needed here.
+      #
+      # Continuous profiling — the Pyroscope async-profiler agent (jar provided by
+      # peepbot-pyroscope-init in the shared volume) ships CPU + allocation + lock flame
+      # graphs to the Pyroscope server bundled in grafana-lgtm. APPLICATION_NAME matches
+      # resource.service.name so Grafana can link traces -> profiles. itimer is the
+      # container-safe profiler event (no perf_event_paranoid / CAP_PERFMON needed).
+      #
+      # Use _JAVA_OPTIONS, NOT JAVA_TOOL_OPTIONS: Paketo's launch helpers OVERWRITE
+      # JAVA_TOOL_OPTIONS with their computed memory/NMT flags, silently dropping a
+      # user-supplied -javaagent (verified by running the image locally). The JVM also honors
+      # _JAVA_OPTIONS, which Paketo leaves untouched, so the agent attaches and coexists with
+      # the buildpack's JAVA_TOOL_OPTIONS memory tuning.
+      DEV_TYLERCASH_BOTADMINS: ${DEV_TYLERCASH_BOTADMINS}
+      DEV_TYLERCASH_DISCORD_GUILD_ID: ${DEV_TYLERCASH_DISCORD_GUILD_ID}
+      DEV_TYLERCASH_DISCORD_TOKEN: ${DEV_TYLERCASH_DISCORD_TOKEN}
+      DEV_TYLERCASH_IMMICH_API_KEY: ${DEV_TYLERCASH_IMMICH_API_KEY}
+      DEV_TYLERCASH_IMMICH_BASE_URL: ${DEV_TYLERCASH_IMMICH_BASE_URL}
+      DEV_TYLERCASH_IMMICH_ENABLED: ${DEV_TYLERCASH_IMMICH_ENABLED}
+      DEV_TYLERCASH_PLACES_API_KEY: ${DEV_TYLERCASH_PLACES_API_KEY}
+      MANAGEMENT_HEALTH_DISKSPACE_ENABLED: false
+      MANAGEMENT_OTLP_METRICS_EXPORT_URL: http://signoz-otel-collector:4318/v1/metrics
+      MANAGEMENT_OTLP_TRACING_ENDPOINT: http://signoz-otel-collector:4318/v1/traces
+      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
+      PYROSCOPE_APPLICATION_NAME: peepbot-backend
+      PYROSCOPE_FORMAT: jfr
+      PYROSCOPE_LABELS: "namespace=peep-bot,env=production"
+      PYROSCOPE_PROFILER_ALLOC: 512k
+      PYROSCOPE_PROFILER_EVENT: itimer
+      PYROSCOPE_PROFILER_LOCK: 10ms
+      PYROSCOPE_SERVER_ADDRESS: http://grafana-lgtm:4040
       SPRING_PROFILES_ACTIVE: prod
+      _JAVA_OPTIONS: "-javaagent:/agent/pyroscope.jar -XX:+UnlockDiagnosticVMOptions -XX:+DebugNonSafepoints -XX:MaxDirectMemorySize=256m -XX:+ExitOnOutOfMemoryError -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/tmp"
+      # ONE-SHOT: re-classify every event whose category was assigned before this cutoff
+      # under the new v2 prompt + mistral-nemo model (peep-bot v3.53.x). Runs once per
+      # container start at 1 event/sec. Cutoff is comfortably past the expected deploy of
+      # the v3.53.x release. UNSET this var on the next image bump to disable the runner.
+      PEEPBOT_CLASSIFIER_BACKFILL_RUN_BEFORE: "2026-05-26T00:00:00+10:00"
     labels:
       <<: *backend-labels
       traefik.http.routers.peepbot-backend.entrypoints: *entrypoint
@@ -110,20 +163,8 @@ services:
       traefik.http.routers.peepbot-backend.tls.certresolver: *certresolver
       traefik.http.services.peepbot-backend.loadbalancer.server.port: *backend-port
 
-  peepbot-frontend:
-    <<: *frontend-defaults
-    image: ghcr.io/tyler-cash/peep-bot-frontend:3.10.5@sha256:667159f3b510d1c00f4497628b231a206cd0d5d3271ff0ae4fdfba010998e5ba
-    container_name: peepbot-frontend
-    labels:
-      <<: *frontend-labels
-      traefik.http.routers.peepbot-frontend.entrypoints: *entrypoint
-      traefik.http.routers.peepbot-frontend.rule: Host(`event.tylercash.dev`)
-      traefik.http.routers.peepbot-frontend.service: peepbot-frontend
-      traefik.http.routers.peepbot-frontend.tls.certresolver: *certresolver
-      traefik.http.services.peepbot-frontend.loadbalancer.server.port: *frontend-port
-
   adminer:
-    image: adminer:5.4.2@sha256:cc64d253db4f016cbcff2ff2f01e60ed07e74f38b4398f84d3c4fae4b5ce0e07
+    image: adminer:6.3.2@sha256:e015fdd6b4fbe785851f034c5fa1455faa44cfea66904580cc101a9a24b918e1
     restart: always
     networks:
       - homelab_default
@@ -152,6 +193,9 @@ services:
 
 volumes:
   peepbot-djl-cache:
+  # Holds the Pyroscope agent jar, populated by peepbot-pyroscope-init and mounted read-only
+  # into peepbot-backend. Persists across restarts so the jar is downloaded only once.
+  pyroscope-agent:
 
 networks:
   homelab_default:

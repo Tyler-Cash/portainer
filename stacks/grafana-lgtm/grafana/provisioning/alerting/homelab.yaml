@@ -1,0 +1,597 @@
+apiVersion: 1
+
+# Alert rules for the homelab host itself.
+#
+# Rules are grouped by severity. Selectors restrict to known scrape jobs so a
+# future second host doesn't accidentally mask alerts via aggregation. PromQL
+# validated via scripts/smoke-alerts.sh (uses GRAFANA_TOKEN like the
+# dashboards smoke test).
+#
+# Filesystem rules deliberately match pool-root mountpoints only. ZFS datasets
+# share pool space and per-dataset avail/size ratios are misleading.
+
+groups:
+  - orgId: 1
+    name: homelab-critical
+    folder: Homelab
+    interval: 1m
+    rules:
+      - uid: host-down
+        title: Scrape target down ≥5m
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: up == 0
+              instant: true
+          - refId: B
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+        labels:
+          severity: critical
+          component: host
+        annotations:
+          summary: "Scrape target {{ $labels.job }}/{{ $labels.instance }} down ≥5m"
+          description: |
+            Prometheus has been unable to scrape this target for at least 5 minutes.
+            If the target is node-exporter itself, all other host alerts are
+            effectively silenced until it recovers.
+
+      - uid: host-zfs-pool-not-online
+        title: ZFS pool not ONLINE
+        condition: B
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            relativeTimeRange: { from: 120, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: max by (zpool) (node_zfs_zpool_state{job="node-exporter",state=~"degraded|faulted|unavail|suspended|removed"})
+              instant: true
+          - refId: B
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+        labels:
+          severity: critical
+          component: zfs
+        annotations:
+          summary: "ZFS pool {{ $labels.zpool }} is not ONLINE"
+          description: |
+            Pool state has dropped out of ONLINE. Run `zpool status` on the host
+            to identify the failing vdev/device. Recovery requires manual
+            intervention (resilver, replace, import).
+
+      - uid: host-smart-failed
+        title: SMART overall-health failed
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: smartctl_device_smart_status{job="smartctl-exporter"} == 0
+              instant: true
+          - refId: B
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [-1] }
+        labels:
+          severity: critical
+          component: disk
+        annotations:
+          summary: "Disk {{ $labels.device }} reports SMART FAIL"
+          description: |
+            The drive's own SMART self-assessment reports failure. Replace
+            ASAP — once a drive flips this flag it has very limited remaining
+            life.
+
+      - uid: host-nvme-critical-warning
+        title: NVMe critical warning flag
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: smartctl_device_critical_warning_total{job="smartctl-exporter"} > 0
+              instant: true
+          - refId: B
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [-1] }
+        labels:
+          severity: critical
+          component: disk
+        annotations:
+          summary: "NVMe {{ $labels.device }} reports critical warning"
+          description: |
+            The NVMe firmware has raised a critical warning (spare exhausted,
+            thermal, media error, or read-only). Inspect with
+            `smartctl -a /dev/{{ $labels.device }}` to identify which.
+
+      - uid: host-fs-full
+        title: Pool root filesystem ≥98% full
+        condition: B
+        for: 15m
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            relativeTimeRange: { from: 900, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: |
+                node_filesystem_avail_bytes{job="node-exporter",mountpoint=~"/|/hdd|/ssd"}
+                / node_filesystem_size_bytes{job="node-exporter",mountpoint=~"/|/hdd|/ssd"}
+              instant: true
+          - refId: B
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [0.02] }
+        labels:
+          severity: critical
+          component: disk
+        annotations:
+          summary: "Pool root {{ $labels.mountpoint }} ≥98% full"
+          description: |
+            Pool root is nearly full. ZFS dataset-level ratios will show 100%
+            once the pool fills — this alert checks the pool root, which is
+            the truthful signal. Free space immediately (delete, prune
+            snapshots, expand).
+
+  - orgId: 1
+    name: homelab-warning
+    folder: Homelab
+    interval: 1m
+    rules:
+      - uid: host-fs-90
+        title: Pool root filesystem ≥90% full
+        condition: B
+        for: 1h
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            relativeTimeRange: { from: 3600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: |
+                node_filesystem_avail_bytes{job="node-exporter",mountpoint=~"/|/hdd|/ssd"}
+                / node_filesystem_size_bytes{job="node-exporter",mountpoint=~"/|/hdd|/ssd"}
+              instant: true
+          - refId: B
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [0.10] }
+        labels:
+          severity: warning
+          component: disk
+        annotations:
+          summary: "Pool root {{ $labels.mountpoint }} ≥90% full"
+          description: |
+            Pool is approaching full. Plan to free space or expand within the
+            week before host-fs-full fires.
+
+      - uid: host-smart-sectors-growing
+        title: SMART reallocated/pending sectors increased
+        condition: B
+        for: 1h
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            relativeTimeRange: { from: 86400, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: |
+                increase(smartctl_device_attribute{
+                  job="smartctl-exporter",
+                  attribute_name=~"Reallocated_Sector_Ct|Current_Pending_Sector",
+                  attribute_value_type="raw"
+                }[24h])
+              instant: true
+          - refId: B
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+        labels:
+          severity: warning
+          component: disk
+        annotations:
+          summary: "{{ $labels.device }} sector count growing ({{ $labels.attribute_name }})"
+          description: |
+            Reallocated or pending sectors increased in the last 24h. This is
+            early disk degradation. Check `smartctl -a /dev/{{ $labels.device }}`
+            and plan a replacement.
+
+      - uid: host-nvme-wearout
+        title: NVMe wearout >80%
+        condition: B
+        for: 10m
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: smartctl_device_percentage_used_total{job="smartctl-exporter"}
+              instant: true
+          - refId: B
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [80] }
+        labels:
+          severity: warning
+          component: disk
+        annotations:
+          summary: "NVMe {{ $labels.device }} wearout {{ $value }}%"
+          description: |
+            Reported NVMe endurance is past 80%. Plan replacement within the
+            next few months; the firmware will eventually flip to read-only.
+
+  - orgId: 1
+    name: homelab-info
+    folder: Homelab
+    interval: 1m
+    rules:
+      - uid: host-load-high
+        title: Load avg high vs cores
+        condition: B
+        for: 30m
+        noDataState: OK
+        execErrState: OK
+        data:
+          - refId: A
+            relativeTimeRange: { from: 1800, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: node_load5{job="node-exporter"} / on(instance) count by (instance) (node_cpu_seconds_total{job="node-exporter",mode="idle"})
+              instant: true
+          - refId: B
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [2] }
+        labels:
+          severity: info
+          component: host
+        annotations:
+          summary: "Load5/cores > 2 on {{ $labels.instance }}"
+
+      - uid: host-iowait-high
+        title: CPU iowait elevated
+        condition: B
+        for: 30m
+        noDataState: OK
+        execErrState: OK
+        data:
+          - refId: A
+            relativeTimeRange: { from: 1800, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: avg by (instance) (rate(node_cpu_seconds_total{job="node-exporter",mode="iowait"}[5m]))
+              instant: true
+          - refId: B
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0.2] }
+        labels:
+          severity: info
+          component: host
+        annotations:
+          summary: "iowait > 20% for 30m on {{ $labels.instance }}"
+
+      - uid: host-cpu-temp-warm
+        title: CPU temperature warm
+        condition: B
+        for: 30m
+        noDataState: OK
+        execErrState: OK
+        data:
+          - refId: A
+            relativeTimeRange: { from: 1800, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: node_hwmon_temp_celsius{job="node-exporter"}
+              instant: true
+          - refId: B
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [75] }
+        labels:
+          severity: info
+          component: host
+        annotations:
+          summary: "CPU sensor {{ $labels.chip }}/{{ $labels.sensor }} > 75°C"
+
+      - uid: host-root-fs-75
+        title: Root filesystem ≥75% full
+        condition: B
+        for: 1h
+        noDataState: OK
+        execErrState: OK
+        data:
+          - refId: A
+            relativeTimeRange: { from: 3600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: |
+                node_filesystem_avail_bytes{job="node-exporter",mountpoint="/"}
+                / node_filesystem_size_bytes{job="node-exporter",mountpoint="/"}
+              instant: true
+          - refId: B
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [0.25] }
+        labels:
+          severity: info
+          component: disk
+        annotations:
+          summary: "Root filesystem ≥75% full"
+
+      - uid: host-disk-temp-high
+        title: Disk temperature high
+        condition: B
+        for: 30m
+        noDataState: OK
+        execErrState: OK
+        data:
+          - refId: A
+            relativeTimeRange: { from: 1800, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: smartctl_device_temperature{job="smartctl-exporter"}
+              instant: true
+          - refId: B
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [55] }
+        labels:
+          severity: info
+          component: disk
+        annotations:
+          summary: "Disk {{ $labels.device }} > 55°C"
+
+      - uid: host-memory-pressure
+        title: Available memory <5%
+        condition: B
+        for: 30m
+        noDataState: OK
+        execErrState: OK
+        data:
+          - refId: A
+            relativeTimeRange: { from: 1800, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: node_memory_MemAvailable_bytes{job="node-exporter"} / node_memory_MemTotal_bytes{job="node-exporter"}
+              instant: true
+          - refId: B
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [0.05] }
+        labels:
+          severity: info
+          component: host
+        annotations:
+          summary: "Available memory <5% on {{ $labels.instance }}"
+
+      - uid: host-swap-used
+        title: Swap >50% used
+        condition: B
+        for: 1h
+        noDataState: OK
+        execErrState: OK
+        data:
+          - refId: A
+            relativeTimeRange: { from: 3600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: |
+                (node_memory_SwapTotal_bytes{job="node-exporter"} - node_memory_SwapFree_bytes{job="node-exporter"})
+                / (node_memory_SwapTotal_bytes{job="node-exporter"} > 0)
+              instant: true
+          - refId: B
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0.5] }
+        labels:
+          severity: info
+          component: host
+        annotations:
+          summary: "Swap >50% used on {{ $labels.instance }}"
+
+      - uid: host-oom-kill
+        title: OOM kill occurred
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: OK
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: increase(node_vmstat_oom_kill{job="node-exporter"}[10m])
+              instant: true
+          - refId: B
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+        labels:
+          severity: info
+          component: host
+        annotations:
+          summary: "OOM kill recorded in the last 10m"
+
+      - uid: host-network-errs
+        title: Network interface RX/TX errors
+        condition: B
+        for: 10m
+        noDataState: OK
+        execErrState: OK
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: |
+                rate(node_network_receive_errs_total{job="node-exporter"}[5m])
+                + rate(node_network_transmit_errs_total{job="node-exporter"}[5m])
+              instant: true
+          - refId: B
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+        labels:
+          severity: info
+          component: network
+        annotations:
+          summary: "Network errors on {{ $labels.device }}"
+
+      - uid: host-network-drops
+        title: Network interface RX/TX drops
+        condition: B
+        for: 10m
+        noDataState: OK
+        execErrState: OK
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: |
+                rate(node_network_receive_drop_total{job="node-exporter"}[5m])
+                + rate(node_network_transmit_drop_total{job="node-exporter"}[5m])
+              instant: true
+          - refId: B
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+        labels:
+          severity: info
+          component: network
+        annotations:
+          summary: "Network drops on {{ $labels.device }}"

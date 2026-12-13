@@ -12,19 +12,25 @@ services:
   home-assistant:
     <<: *logging
     container_name: home-assistant
-    image: ghcr.io/home-assistant/home-assistant:2026.5.1@sha256:d4fbec16196d5c8bedf32647f0ca7165f654d92a2e81f35a373508d3226cb867
+    image: ghcr.io/home-assistant/home-assistant:2026.12.2@sha256:03c0f60f78b6957be16883a996aca11ba3b8bb9cdde4110e6f926a85cdcb2c6d
     restart: unless-stopped
     networks:
       - homelab_default  # Keep this for Traefik access
       - iot_network
     volumes:
       - /ssd/services/homeassistant:/config
+      # Git-managed HA packages. configuration.yaml carries the matching
+      # `packages: !include_dir_named packages` directive.
+      - ./packages:/config/packages:ro
       - /etc/localtime:/etc/localtime:ro
     environment:
       - PUID=568
       - PGID=568
       - UMASK=0002
       - TZ=Australia/Sydney
+      # Editing anything under ./packages changes this hash, which is a compose
+      # definition diff, which recreates the container so HA reloads the package.
+      - STACK_CONTENT_HASH=__STACK_CONTENT_HASH__
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://localhost:8123/ || exit 1"]
       interval: 30s
@@ -41,6 +47,46 @@ services:
       - traefik.http.services.home-assistant.loadbalancer.server.port=8123
       - traefik.http.routers.home-assistant.tls.certresolver=leresolver
       - com.centurylinklabs.watchtower.enable=true
+    # matter-server runs on the host network, so HA reaches it via docker0's
+    # address: configure the Matter integration with ws://host.docker.internal:5580/ws
+    # Pinned to the literal (not host-gateway) so it always matches matter-server's
+    # LISTEN_ADDRESS below.
+    extra_hosts:
+      - host.docker.internal:172.17.0.1
+
+  # The matter-server image runs as uid 1000 and won't chown its own data dir;
+  # fresh ZFS datasets are root-owned. Same pattern as spoolman-init.
+  matter-server-init:
+    <<: *logging
+    image: alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+    container_name: matter-server-init
+    command: chown -R 1000:1000 /data
+    restart: "no"
+    volumes:
+      - /ssd/services/matter-server:/data
+
+  # OHF Matter(.js) Server — the Matter controller HA's Matter integration talks to.
+  # Host networking is required: Matter relies on IPv6 link-local/mDNS on the LAN.
+  matter-server:
+    <<: *logging
+    depends_on:
+      matter-server-init:
+        condition: service_completed_successfully
+    container_name: matter-server
+    image: ghcr.io/matter-js/matterjs-server:1.6.1@sha256:5591f9f65926ca4b13b34cfd9c9888cb9d9ee9f147fe0b04c8e025cbeeee0eb7
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - /ssd/services/matter-server:/data
+    environment:
+      - TZ=Australia/Sydney
+      - PRIMARY_INTERFACE=enp3s0
+      # The WebSocket API is unauthenticated and controls every device on the
+      # fabric, so keep it off the LAN: loopback (healthcheck, listed first) plus
+      # docker0's address, which is what host.docker.internal resolves to from HA.
+      # Must be an IP: matter-server 1.5.5 DNS-resolves interface names and dies.
+      - LISTEN_ADDRESS=127.0.0.1,172.17.0.1
+      - ENABLE_TIME_SYNC=true
 
   mdns-repeater:
     <<: *logging

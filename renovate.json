@@ -15,7 +15,7 @@
   "schedule": ["at any time"],
   "automergeSchedule": ["after 2am and before 8am"],
   "timezone": "Australia/Sydney",
-  "enabledManagers": ["docker-compose"],
+  "enabledManagers": ["docker-compose", "github-actions"],
   "labels": ["renovate", "dependencies"],
   "prConcurrentLimit": 0,
   "prHourlyLimit": 0,
@@ -38,7 +38,7 @@
     {
       "description": "Auto-update peepbot staging images immediately",
       "matchDatasources": ["docker"],
-      "matchPackageNames": ["ghcr.io/tyler-cash/peep-bot-backend", "ghcr.io/tyler-cash/peep-bot-frontend"],
+      "matchPackageNames": ["ghcr.io/tyler-cash/peep-bot-backend"],
       "matchFileNames": ["stacks/peepbot-staging/**"],
       "schedule": ["at any time"],
       "automerge": true,
