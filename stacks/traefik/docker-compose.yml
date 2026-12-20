@@ -27,7 +27,7 @@ services:
       # CrowdSec bouncer plugin. Traefik downloads it from GitHub on startup.
       # Renovate does not track this: bump the version by hand.
       - --experimental.plugins.crowdsec-bouncer.modulename=github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin
-      - --experimental.plugins.crowdsec-bouncer.version=v1.8.4
+      - --experimental.plugins.crowdsec-bouncer.version=v1.8.5
       - --providers.docker=true
       - --providers.docker.exposedByDefault=false
       # Logs + access logs are exported to the LGTM bundle via OTLP (same path
