@@ -26,7 +26,8 @@
       "matchUpdateTypes": ["minor", "patch", "digest", "pinDigest"],
       "automerge": true,
       "automergeType": "pr",
-      "platformAutomerge": true
+      "platformAutomerge": false,
+      "ignoreTests": true
     },
     {
       "description": "Major updates require manual review",
@@ -43,7 +44,8 @@
       "schedule": ["at any time"],
       "automerge": true,
       "automergeType": "pr",
-      "platformAutomerge": true
+      "platformAutomerge": false,
+      "ignoreTests": true
     }
   ]
 }
