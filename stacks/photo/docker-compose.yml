@@ -16,6 +16,7 @@ services:
       - homelab_default
     volumes:
       - /hdd/photos:/data
+      - immich-server-cache:/cache
       - /etc/localtime:/etc/localtime:ro
     environment:
       - TZ=Australia/Sydney
@@ -77,7 +78,7 @@ services:
 
   immich-postgres:
     <<: *logging
-    image: ghcr.io/immich-app/postgres:16-vectorchord0.5.3-pgvector0.8.1@sha256:e4de574912d821390f2099eaa18991e457554cc79695141596d5678d7d0380e7
+    image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0-upgrade@sha256:2f889bba4bae8f4dea738d6211339cd062a9ff59793d8eeafc820e2874c4d5ed
     container_name: immich-postgres
     restart: unless-stopped
     networks:
@@ -88,6 +89,8 @@ services:
       - POSTGRES_DB=immich
       - POSTGRES_INITDB_ARGS=--data-checksums
     volumes:
+      # Path predates the in-place 16 -> 19 upgrade: the live cluster is in 19/,
+      # and the old one is kept in 16.bak/.
       - /ssd/databases/immich-pg16:/var/lib/postgresql/data
     shm_size: 128mb
     healthcheck:
@@ -95,6 +98,7 @@ services:
 
 volumes:
   immich-model-cache:
+  immich-server-cache:
 
 networks:
   homelab_default:
