@@ -26,7 +26,8 @@
       "matchUpdateTypes": ["minor", "patch", "digest", "pinDigest"],
       "automerge": true,
       "automergeType": "pr",
-      "platformAutomerge": true
+      "platformAutomerge": false,
+      "ignoreTests": true
     },
     {
       "description": "Major updates require manual review",
@@ -43,7 +44,14 @@
       "schedule": ["at any time"],
       "automerge": true,
       "automergeType": "pr",
-      "platformAutomerge": true
+      "platformAutomerge": false,
+      "ignoreTests": true
+    },
+    {
+      "description": "TEMP: freikin/dawarich digest 41b4513 broke the 2026-12-26 deploy and was reverted. Remove once a newer digest is vetted (see owner-task issue).",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["freikin/dawarich"],
+      "enabled": false
     },
     {
       "description": "UniFi Network Application supports MongoDB up to 8.0 (linuxserver README); hold unifi-db below 9",
