@@ -12,7 +12,7 @@ services:
   home-assistant:
     <<: *logging
     container_name: home-assistant
-    image: ghcr.io/home-assistant/home-assistant:2026.12.2@sha256:03c0f60f78b6957be16883a996aca11ba3b8bb9cdde4110e6f926a85cdcb2c6d
+    image: ghcr.io/home-assistant/home-assistant:2026.12.3@sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae
     restart: unless-stopped
     networks:
       - homelab_default  # Keep this for Traefik access
@@ -58,7 +58,7 @@ services:
   # fresh ZFS datasets are root-owned. Same pattern as spoolman-init.
   matter-server-init:
     <<: *logging
-    image: alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+    image: alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
     container_name: matter-server-init
     command: chown -R 1000:1000 /data
     restart: "no"
@@ -73,7 +73,7 @@ services:
       matter-server-init:
         condition: service_completed_successfully
     container_name: matter-server
-    image: ghcr.io/matter-js/matterjs-server:1.6.1@sha256:5591f9f65926ca4b13b34cfd9c9888cb9d9ee9f147fe0b04c8e025cbeeee0eb7
+    image: ghcr.io/matter-js/matterjs-server:1.6.2@sha256:586a52ccca1f6818f852751c0df6668a5111fc25384bb24478a27b566b994dbb
     restart: unless-stopped
     network_mode: host
     volumes:

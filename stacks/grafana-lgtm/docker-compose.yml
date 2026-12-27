@@ -13,7 +13,7 @@ services:
   grafana-lgtm-init:
     <<: *defaults
     # Renovate will pin digests on the next run.
-    image: alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+    image: alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
     container_name: grafana-lgtm-init
     restart: "no"
     entrypoint:
@@ -116,7 +116,7 @@ services:
 
   grafana-lgtm:
     <<: *defaults
-    image: grafana/otel-lgtm:0.43.0@sha256:6e5adca86c16a083ab3b0b64a2b023e0edf2ab4aafd2135482fabc2e0e443de2
+    image: grafana/otel-lgtm:0.44.0@sha256:9fe7517699e00adb1573b52f5c6217813b1360090629e1f115e2d9f5721a53a2
     container_name: grafana-lgtm
     depends_on:
       grafana-lgtm-init:

@@ -9,13 +9,14 @@ x-logging: &logging
 services:
   immich-server:
     <<: *logging
-    image: ghcr.io/immich-app/immich-server:v2.7.5@sha256:c15bff75068effb03f4355997d03dc7e0fc58720c2b54ad6f7f10d1bc57efaa5
+    image: ghcr.io/immich-app/immich-server:v4.0.1@sha256:f77527b0defb6cb2a031913d654664096258383d80888cae77c15661b9593907
     container_name: immich-server
     restart: unless-stopped
     networks:
       - homelab_default
     volumes:
       - /hdd/photos:/data
+      - immich-server-cache:/cache
       - /etc/localtime:/etc/localtime:ro
     environment:
       - TZ=Australia/Sydney
@@ -47,7 +48,7 @@ services:
 
   immich-machine-learning:
     <<: *logging
-    image: ghcr.io/immich-app/immich-machine-learning:v2.7.5@sha256:a2501141440f10516d329fdfba2c68082e19eb9ba6016c061ac80d23beadf7f3
+    image: ghcr.io/immich-app/immich-machine-learning:v4.0.1@sha256:0d8d2f2fcb6da353f4b1ed033300f96748b4a22153bea0d7c47f95053637ccc5
     container_name: immich-machine-learning
     restart: unless-stopped
     networks:
@@ -63,7 +64,7 @@ services:
 
   immich-redis:
     <<: *logging
-    image: docker.io/valkey/valkey:9@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
+    image: docker.io/valkey/valkey:9@sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d
     container_name: immich-redis
     restart: unless-stopped
     networks:
@@ -77,7 +78,7 @@ services:
 
   immich-postgres:
     <<: *logging
-    image: ghcr.io/immich-app/postgres:16-vectorchord0.5.3-pgvector0.8.1@sha256:e4de574912d821390f2099eaa18991e457554cc79695141596d5678d7d0380e7
+    image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0@sha256:a1c18549fff597b92a7b7dbe25aac3f0a284195b2ca49d89a5fb15a1a226e0c3
     container_name: immich-postgres
     restart: unless-stopped
     networks:
@@ -88,6 +89,8 @@ services:
       - POSTGRES_DB=immich
       - POSTGRES_INITDB_ARGS=--data-checksums
     volumes:
+      # Path predates the in-place 16 -> 19 upgrade: the live cluster is in 19/,
+      # and the old one is kept in 16.bak/.
       - /ssd/databases/immich-pg16:/var/lib/postgresql/data
     shm_size: 128mb
     healthcheck:
@@ -95,6 +98,7 @@ services:
 
 volumes:
   immich-model-cache:
+  immich-server-cache:
 
 networks:
   homelab_default:

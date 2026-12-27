@@ -15,7 +15,7 @@ services:
   # and survives the dataset ever being recreated.
   spoolman-init:
     <<: *logging
-    image: alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+    image: alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
     container_name: spoolman-init
     command: chown -R 568:568 /data
     restart: "no"
@@ -215,7 +215,7 @@ services:
   # official Postgres entrypoint chowns PGDATA itself while still root.)
   manyfold-init:
     <<: *logging
-    image: alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+    image: alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
     container_name: manyfold-init
     command: chown -R 568:568 /models
     restart: "no"
@@ -255,7 +255,7 @@ services:
 
   manyfold-redis:
     <<: *logging
-    image: redis:7.4-alpine@sha256:e4ee3e03ce8f75471f40937a7c6b2b0e500390b6812fcdf5cb32c01295ded446
+    image: redis:8.12-alpine@sha256:784c64a831a6005c2f37c2a3442beb9713360aa91f4c8c89e85af2a0e8428c1d
     container_name: manyfold-redis
     restart: unless-stopped
     networks:
@@ -275,7 +275,7 @@ services:
 
   manyfold:
     <<: *logging
-    image: ghcr.io/manyfold3d/manyfold:0.154.4@sha256:f5fd40e90e21cbc91d5b0fe18f1e0d856edcbf06e14b328327806ebb854da0c2
+    image: ghcr.io/manyfold3d/manyfold:0.156.0@sha256:e193c9732daf7e982e933fe6d6668236cf366d9ed3d31cef7acea1b4eb415a10
     container_name: manyfold
     restart: unless-stopped
     networks:
