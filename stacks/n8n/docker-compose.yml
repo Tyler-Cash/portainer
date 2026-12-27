@@ -11,7 +11,7 @@ x-logging: &logging
 services:
   n8n-db:
     <<: *logging
-    image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     container_name: n8n-db
     restart: unless-stopped
     networks:
@@ -33,7 +33,7 @@ services:
 
   n8n:
     <<: *logging
-    image: docker.n8n.io/n8nio/n8n:2.50.7@sha256:33bb79c41ffa1a0ed1bdb54a8b477ded52ff5c379ece151906c6b03defee93fd
+    image: docker.n8n.io/n8nio/n8n:2.50.18@sha256:8b7d7c8410d6473c196a18ee51e76e90262b1f5f44362d08ef3980552d75d969
     container_name: n8n
     restart: unless-stopped
     networks:
