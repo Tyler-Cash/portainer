@@ -52,6 +52,13 @@
       "matchDatasources": ["docker"],
       "matchPackageNames": ["freikin/dawarich"],
       "enabled": false
+    },
+    {
+      "description": "UniFi Network Application supports MongoDB up to 8.0 (linuxserver README); hold unifi-db below 9",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["mongo"],
+      "matchFileNames": ["stacks/unifi/**"],
+      "allowedVersions": "<9.0"
     }
   ]
 }
